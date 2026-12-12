@@ -1,24 +1,49 @@
-export default async function cacheProvider(
-  cache: Cache,
+const FRESH_SECONDS = 300
+const RETAIN_SECONDS = 86400
+const SAVED_AT = 'X-Substats-Saved-At'
+
+// Cache API doesn't implement stale-if-error. Keep one successful snapshot in
+// the local edge cache and decide when to refresh it independently of its TTL.
+export async function cachedStats(
   request: Request,
-): Promise<{ cacheKey: Request; response: Response | null }> {
-  // Generate cache key based on request url
-  const cacheUrl = new URL(request.url)
-  const cacheKey = new Request(cacheUrl.toString(), request)
+  context: ExecutionContext,
+  load: () => Promise<Response>,
+): Promise<Response> {
+  const cache = caches.default
+  const key = new Request(request.url)
+  const publicProfile = /^\/stats\/[^/]+\/[^/]+\/?$/.test(
+    new URL(request.url).pathname,
+  )
+  const ttl = publicProfile ? RETAIN_SECONDS : FRESH_SECONDS
+  const cached = await cache.match(key).catch(() => undefined)
+  const savedAt = Number(cached?.headers.get(SAVED_AT))
+  const age = (Date.now() - savedAt) / 1000
+  const usable = cached && savedAt > 0 && age >= 0 && age < ttl
 
-  // Check if we have a cached response for this request
-  let response = await cache.match(cacheKey)
-  // If not, we return null to indicate that we need to pass on the request to
-  // the router so that we get a fresh response
-  if (!response) return { cacheKey, response: null }
+  if (usable && age < FRESH_SECONDS) return serve(cached, 'HIT')
+  const response = await load()
+  if (!response.ok || response.headers.get('Cache-Control') === 'no-store') {
+    if (usable && response.ok) return serve(cached, 'STALE')
+    return response
+  }
 
-  // Upon cache hit, we return the cached response immediately
-  console.log('Edge cache hit!')
-  response = new Response(response.body, response)
-  // Set Cloudflare Edge cache hit
-  response.headers.set('CF-Cache-Status', 'HIT')
-  // Browser Cache-Control TTL, set to 0 to disable Browser cache
-  response.headers.set('Cache-Control', 'max-age=0')
+  const snapshot = response.clone()
+  snapshot.headers.set('Cache-Control', `public, max-age=${ttl}`)
+  snapshot.headers.set(SAVED_AT, String(Date.now()))
+  context.waitUntil(cache.put(key, snapshot).catch(() => undefined))
+  return serve(response, 'MISS')
+}
 
-  return { cacheKey, response }
+function serve(response: Response, status: 'HIT' | 'MISS' | 'STALE') {
+  const result = new Response(response.body, response)
+  result.headers.set('CF-Cache-Status', status)
+  result.headers.set('Cache-Control', 'max-age=0')
+  if (status === 'STALE') {
+    result.headers.set('X-Substats-Stale', 'true')
+    result.headers.set(
+      'Access-Control-Expose-Headers',
+      `X-Substats-Stale, ${SAVED_AT}`,
+    )
+  }
+  return result
 }
