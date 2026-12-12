@@ -13,7 +13,7 @@ const corsHeaders = {
   allowMethods: ['GET', 'OPTIONS'],
 }
 
-const app = new Hono<{ Bindings: Env }>()
+const app = new Hono<{ Bindings: Env }>({ strict: false })
 app.use('/stats/*', cors(corsHeaders))
 
 // Prefix all requests with /stats as production points to api.swo.moe/stats*
@@ -31,12 +31,19 @@ app.get('/stats/common', async c => {
   }
 
   const resp = await providers.common('', c.env, endpoint, datapath)
+  if (resp.failed) c.header('Cache-Control', 'no-store')
   return c.json(resp)
 })
 
 // A simpler route in the format of /:source/:key, returning only single sources
 app.get('/stats/:source/:key', async c => {
-  const { source, key } = c.req.param()
+  let params: { source: string; key: string }
+  try {
+    params = c.req.param()
+  } catch {
+    return c.json({ message: 'Invalid URL encoding' }, 400)
+  }
+  const { source, key } = params
 
   // If 'source' is somehow 'common', return 501 error
   if (source === 'common') {
@@ -47,11 +54,12 @@ app.get('/stats/:source/:key', async c => {
   }
 
   // If 'source' is not one of the available providers, return 501 error
-  if (!(source in providers)) {
+  if (!Object.prototype.hasOwnProperty.call(providers, source)) {
     return c.json({ message: `'${source}' is not supported yet` }, 501)
   }
 
   const resp = await providers[source as SupportedProviders](key, c.env)
+  if (resp.failed) c.header('Cache-Control', 'no-store')
   return c.json(resp)
 })
 
@@ -67,10 +75,10 @@ app.get('/stats/:source/:key', async c => {
 // Fallback 404 route
 app.all('*', c => c.notFound())
 
-export default function handler(
+export default async function handler(
   request: Request,
   env: Env,
-  context: FetchEvent,
-): Response | Promise<Response> {
+  context: ExecutionContext,
+): Promise<Response> {
   return app.fetch(request, env, context)
 }

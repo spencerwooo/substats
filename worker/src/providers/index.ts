@@ -71,40 +71,58 @@ export async function commonProviderHandler<T>({
   isResponseValid: (d: T) => boolean
   parseResponse?: (res: Response) => Promise<T>
 }): Promise<SubstatsResponse> {
+  const fail = (message: string) =>
+    providerErrorHandler(new Error(message), providerName, queryKey)
+  const sensitive =
+    !!(optionalHeaders?.Cookie || optionalHeaders?.Authorization) ||
+    providerName === 'steamgames' ||
+    providerName === 'steamfriends' ||
+    (providerName === 'telegram' &&
+      fetchUrl.startsWith('https://api.telegram.org/'))
   try {
     const resp = await fetch(fetchUrl, {
-      headers: optionalHeaders ?? {
-        'User-Agent': 'Mozilla/5.0 (compatible; Substatsbot/2.0)',
+      headers: {
+        'User-Agent': 'Substats/2.0 (https://github.com/spencerwooo/substats)',
+        ...optionalHeaders,
       },
-      cf: { cacheEverything: true },
+      signal: AbortSignal.timeout(5000),
+      // Workers may forward custom headers across origins on redirects.
+      redirect: sensitive ? 'manual' : 'follow',
     })
+    if (!resp.ok) return fail(`${providerName} returned HTTP ${resp.status}`)
     const d = parseResponse ? await parseResponse(resp) : await resp.json<T>()
-
-    // If responded data is not null or undefined, and is valid by checking the
-    // data against the callback isResponseValid()
-    if (isResponseValid(d)) {
-      const count = objectPath.get(
-        d as unknown as Record<string, unknown>,
-        countObjPath,
-        0,
+    const fields = d as Record<string, unknown>
+    if (!d || !isResponseValid(d)) {
+      if (!d || sensitive) return fail(`Invalid ${providerName} response`)
+      const message: unknown = objectPath.get(fields, errorMessageObjPath)
+      return fail(
+        typeof message === 'string' && message && !message.includes('<')
+          ? message.slice(0, 200)
+          : `Invalid ${providerName} response`,
       )
-      return {
-        source: providerName,
-        key: queryKey,
-        failed: false,
-        count: count,
-      }
     }
 
-    throw new Error(
-      objectPath.get<string>(
-        d as unknown as Record<string, unknown>,
-        errorMessageObjPath,
-        `An error occured with the ${providerName} API`,
-      ),
-    )
-  } catch (error) {
-    return providerErrorHandler(error, providerName, queryKey)
+    // Missing, private and malformed counts are not zero. The common route
+    // intentionally also supports arbitrary string and numeric badge values.
+    let count: unknown = objectPath.get(fields, countObjPath)
+    if (providerName !== 'common') {
+      if (typeof count === 'string' && /^\d+$/.test(count))
+        count = Number(count)
+      if (
+        typeof count !== 'number' ||
+        !Number.isSafeInteger(count) ||
+        (count < 0 && providerName !== 'reddit')
+      ) {
+        return fail(`Missing or invalid ${providerName} count`)
+      }
+    }
+    if (typeof count !== 'number' && typeof count !== 'string') {
+      return fail('Missing or invalid value')
+    }
+    return { source: providerName, key: queryKey, failed: false, count }
+  } catch {
+    // Fetch errors may contain URLs with tokens; parse errors may contain HTML.
+    return fail(`Could not fetch or parse ${providerName} data`)
   }
 }
 

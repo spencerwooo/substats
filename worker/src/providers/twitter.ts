@@ -1,30 +1,43 @@
 import type { SubstatsResponse } from '@/types'
-import { commonProviderHandler } from '.'
+import { commonProviderHandler, providerErrorHandler } from '.'
 
-// https://twitter.com/GenshinImpact
-type TwitterRawResponse = [{ followers_count: number }] | []
-type TwitterResponse =
-  | { error: 0; followers: number }
-  | { error: 1; message: string }
-
-async function parseResponse(response: Response): Promise<TwitterResponse> {
-  const data = await response.json<TwitterRawResponse>()
-  if (data.length === 0) {
-    return { error: 1, message: 'Twitter user not found' }
-  }
-  return { error: 0, followers: data[0].followers_count }
+type TwitterResponse = {
+  code: number
+  user?: { screen_name: string; followers: number }
 }
 
 export default async function twitterProvider(
   key: string,
+  env: Env,
 ): Promise<SubstatsResponse> {
+  const username = key.replace(/^@/, '')
+  if (!/^\w{1,15}$/.test(username)) {
+    return providerErrorHandler(
+      new Error('Invalid Twitter handle'),
+      'twitter',
+      key,
+    )
+  }
+  if (env.X_BEARER_TOKEN) {
+    return commonProviderHandler<{ data?: { username: string } }>({
+      providerName: 'twitter',
+      queryKey: key,
+      fetchUrl: `https://api.x.com/2/users/by/username/${username}?user.fields=public_metrics`,
+      optionalHeaders: { Authorization: `Bearer ${env.X_BEARER_TOKEN}` },
+      countObjPath: 'data.public_metrics.followers_count',
+      errorMessageObjPath: 'detail',
+      isResponseValid: d =>
+        d.data?.username?.toLowerCase() === username.toLowerCase(),
+    })
+  }
   return commonProviderHandler<TwitterResponse>({
     providerName: 'twitter',
     queryKey: key,
-    fetchUrl: `https://cdn.syndication.twimg.com/widgets/followbutton/info.json?screen_names=${key}`,
-    countObjPath: 'followers',
+    fetchUrl: `https://api.fxtwitter.com/${username}`,
+    countObjPath: 'user.followers',
     errorMessageObjPath: 'message',
-    isResponseValid: d => d.error === 0 && 'followers' in d,
-    parseResponse: parseResponse,
+    isResponseValid: d =>
+      d.code === 200 &&
+      d.user?.screen_name?.toLowerCase() === username.toLowerCase(),
   })
 }

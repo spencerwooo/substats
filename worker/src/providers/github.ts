@@ -9,7 +9,7 @@ export default async function githubProvider(
   return commonProviderHandler<GithubResponse>({
     providerName: 'github',
     queryKey: key,
-    fetchUrl: `https://api.github.com/users/${key}`,
+    fetchUrl: `https://api.github.com/users/${encodeURIComponent(key)}`,
     countObjPath: 'followers',
     errorMessageObjPath: 'message',
     isResponseValid: d => 'followers' in d,

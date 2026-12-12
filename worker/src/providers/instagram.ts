@@ -1,44 +1,45 @@
 import type { SubstatsResponse } from '@/types'
-import { commonProviderHandler } from '.'
+import { commonProviderHandler, providerErrorHandler } from '.'
+import cheerio from 'cheerio'
 
-// https://www.instagram.com/9gag/?__a=1
-type InstagramResponseOnSuccess = {
-  graphql: { user: { edge_followed_by: { count: number } } }
-}
-type InstagramResponse =
-  | { error: 0; followers: number }
-  | { error: 1; message: string }
-
-async function parseResponse(response: Response): Promise<InstagramResponse> {
-  // On status 200 success and response content-type json
-  if (
-    response.status === 200 &&
-    response.headers.get('content-type')?.includes('application/json')
-  ) {
-    const data = await response.json<InstagramResponseOnSuccess>()
-
-    if ('graphql' in data) {
-      return {
-        error: 0,
-        followers: data.graphql?.user?.edge_followed_by?.count ?? 0,
-      }
-    }
-    return { error: 1, message: 'Username not found on Instagram' }
-  }
-  return { error: 1, message: 'An error occured with the Instagram API' }
-}
 export default async function instagramProvider(
   key: string,
-  env: Env,
 ): Promise<SubstatsResponse> {
-  return commonProviderHandler<InstagramResponse>({
+  const username = key.replace(/^@/, '').toLowerCase()
+  if (!/^[\w.]{1,30}$/.test(username) || !/\w/.test(username)) {
+    return providerErrorHandler(
+      new Error('Invalid Instagram handle'),
+      'instagram',
+      key,
+    )
+  }
+  const url = `https://www.instagram.com/${username}/`
+  let approximate = false
+  const result = await commonProviderHandler<{ count?: number }>({
     providerName: 'instagram',
     queryKey: key,
-    fetchUrl: `https://www.instagram.com/${key}/?__a=1`,
-    optionalHeaders: { Cookie: env.INSTAGRAM_COOKIE ?? '' },
-    countObjPath: 'followers',
+    fetchUrl: url,
+    optionalHeaders: { 'Accept-Language': 'en-US' },
+    countObjPath: 'count',
     errorMessageObjPath: 'message',
-    isResponseValid: d => d.error === 0 && 'followers' in d,
-    parseResponse: parseResponse,
+    isResponseValid: d => d.count !== undefined,
+    parseResponse: async response => {
+      // Parse only the head; a login page or suggested account is not a result.
+      const $ = cheerio.load((await response.text()).split('</head>', 1)[0])
+      const meta = (name: string) =>
+        $(`meta[property="og:${name}"]`).attr('content')
+      if (meta('url')?.toLowerCase() !== url) return {}
+      const match = meta('description')?.match(
+        /^(\d+(?:,\d{3})*(?:\.\d+)?)([KMB]?)\s+Followers?\b/i,
+      )
+      if (!match) return {}
+      const scale = ['', 'K', 'M', 'B'].indexOf(match[2].toUpperCase())
+      approximate = scale > 0
+      const value = Number(match[1].replace(/,/g, ''))
+      return { count: approximate ? Math.round(value * 1000 ** scale) : value }
+    },
   })
+  return !result.failed && approximate
+    ? { ...result, approximate: true }
+    : result
 }

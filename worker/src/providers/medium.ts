@@ -50,7 +50,7 @@ export default async function mediumProvider(
   return commonProviderHandler<MediumResponse>({
     providerName: 'medium',
     queryKey: key,
-    fetchUrl: `https://medium.com/@${key}?format=json`,
+    fetchUrl: `https://medium.com/@${encodeURIComponent(key)}?format=json`,
     countObjPath: 'followers',
     errorMessageObjPath: 'message',
     isResponseValid: d => d.error === 0 && 'followers' in d,

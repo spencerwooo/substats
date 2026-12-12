@@ -13,7 +13,9 @@ export default async function neteaseMusicProvider(
   return commonProviderHandler<NeteaseMusicResponse>({
     providerName: 'neteasemusic',
     queryKey: key,
-    fetchUrl: `https://music.163.com/api/v1/user/detail/${key}`,
+    fetchUrl: `https://music.163.com/api/v1/user/detail/${encodeURIComponent(
+      key,
+    )}`,
     countObjPath: 'profile.followeds',
     errorMessageObjPath: 'message',
     isResponseValid: d => d.code === 200 && 'profile' in d,

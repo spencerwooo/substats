@@ -1,31 +1,42 @@
 import type { SubstatsResponse } from '@/types'
-import { commonProviderHandler } from '.'
-
-// https://api.bilibili.com/x/relation/stat?vmid=401742377&isonp=jsonp
-type BilibiliResponse =
-  | {
-      code: 0
-      message: string
-      ttl: number
-      data: {
-        mid: number
-        following: number
-        whisper: number
-        black: number
-        follower: number
-      }
-    }
-  | { code: Omit<number, 0>; message: string; ttl: number }
+import { commonProviderHandler, providerErrorHandler } from '.'
+import { publicBadgeCount } from './badge'
 
 export default async function bilibiliProvider(
   key: string,
 ): Promise<SubstatsResponse> {
-  return commonProviderHandler<BilibiliResponse>({
+  if (!/^[1-9]\d*$/.test(key)) {
+    return providerErrorHandler(
+      new Error('Invalid Bilibili UID'),
+      'bilibili',
+      key,
+    )
+  }
+  const url = `https://api.bilibili.com/x/relation/stat?vmid=${key}`
+  const profile = await commonProviderHandler<{
+    code: number
+    data?: { mid: number }
+  }>({
     providerName: 'bilibili',
     queryKey: key,
-    fetchUrl: `https://api.bilibili.com/x/relation/stat?vmid=${key}&isonp=jsonp`,
+    fetchUrl: url,
     countObjPath: 'data.follower',
     errorMessageObjPath: 'message',
-    isResponseValid: d => d.code === 0 && 'data' in d,
+    isResponseValid: d => d.code === 0 && String(d.data?.mid) === key,
   })
+  if (!profile.failed) return profile
+
+  const live = await commonProviderHandler<{
+    code: number
+    data?: { info?: { uid: number } }
+  }>({
+    providerName: 'bilibili',
+    queryKey: key,
+    fetchUrl: `https://api.live.bilibili.com/live_user/v1/Master/info?uid=${key}`,
+    countObjPath: 'data.follower_num',
+    errorMessageObjPath: 'message',
+    isResponseValid: d => d.code === 0 && String(d.data?.info?.uid) === key,
+  })
+  if (!live.failed) return live
+  return publicBadgeCount('bilibili', key, url, '$.data.follower')
 }
