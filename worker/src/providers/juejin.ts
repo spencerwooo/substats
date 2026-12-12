@@ -16,9 +16,11 @@ export default async function juejinProvider(
   return commonProviderHandler<JuejinResponse>({
     providerName: 'juejin',
     queryKey: key,
-    fetchUrl: `https://api.juejin.cn/user_api/v1/user/get?user_id=${key}`,
+    fetchUrl: `https://api.juejin.cn/user_api/v1/user/get?user_id=${encodeURIComponent(
+      key,
+    )}`,
     countObjPath: 'data.follower_count',
     errorMessageObjPath: 'err_msg',
-    isResponseValid: d => 'follower_count' in d.data,
+    isResponseValid: d => d.err_no === 0 && !!d.data,
   })
 }

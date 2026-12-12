@@ -9,7 +9,13 @@
 // }
 
 export type SubstatsResponse =
-  | { source: string; key: string; failed: false; count: number | string }
+  | {
+      source: string
+      key: string
+      failed: false
+      count: number | string
+      approximate?: true
+    }
   | { source: string; key: string; failed: true; message: string }
 
 // export type JSONResponse =

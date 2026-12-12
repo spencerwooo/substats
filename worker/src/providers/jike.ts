@@ -31,7 +31,9 @@ async function parseResponse(resp: Response): Promise<JikeResponse> {
 
   const extractPageProps = (): JikeRawResponse | null => {
     const $ = cheerio.load(html)
-    const raw = $('[type = "application/json"]').html()
+    const raw =
+      $('#__NEXT_DATA__').html() ??
+      $('script[type="application/json"]').first().html()
     return raw ? (JSON.parse(raw) as JikeRawResponse) : null
   }
   const props = extractPageProps()
@@ -39,7 +41,7 @@ async function parseResponse(resp: Response): Promise<JikeResponse> {
     return { error: 1, message: 'No data found' }
   }
 
-  const followers = props.props.pageProps.user.statsCount.followedCount ?? 0
+  const followers = props.props.pageProps.user.statsCount.followedCount
   return { error: 0, followers }
 }
 
@@ -49,7 +51,7 @@ export default async function jikeProvider(
   return commonProviderHandler<JikeResponse>({
     providerName: 'jike',
     queryKey: key,
-    fetchUrl: `https://m.okjike.com/users/${key}`,
+    fetchUrl: `https://m.okjike.com/users/${encodeURIComponent(key)}`,
     optionalHeaders: {
       'User-Agent':
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:97.0) Gecko/20100101 Firefox/97.0',

@@ -1,5 +1,5 @@
 import type { SubstatsResponse } from '@/types'
-import { commonProviderHandler } from '.'
+import { commonProviderHandler, providerErrorHandler } from '.'
 
 // https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key=<redacted>&steamid=76561198336249957&format=json
 type SteamGamesRawResponseOnSuccess = {
@@ -53,10 +53,19 @@ export async function steamGamesProvider(
   key: string,
   env: Env,
 ): Promise<SubstatsResponse> {
+  if (!env.STEAM_API_KEY) {
+    return providerErrorHandler(
+      new Error('Missing STEAM_API_KEY'),
+      'steamgames',
+      key,
+    )
+  }
   return commonProviderHandler<SteamGamesResponse>({
     providerName: 'steamgames',
     queryKey: key,
-    fetchUrl: `https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key=${env.STEAM_API_KEY}&steamid=${key}&format=json`,
+    fetchUrl: `https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key=${
+      env.STEAM_API_KEY
+    }&steamid=${encodeURIComponent(key)}&format=json`,
     countObjPath: 'games',
     errorMessageObjPath: 'message',
     isResponseValid: d => d.error === 0 && 'games' in d,
@@ -68,10 +77,19 @@ export async function steamFriendsProvider(
   key: string,
   env: Env,
 ): Promise<SubstatsResponse> {
+  if (!env.STEAM_API_KEY) {
+    return providerErrorHandler(
+      new Error('Missing STEAM_API_KEY'),
+      'steamfriends',
+      key,
+    )
+  }
   return commonProviderHandler<SteamFriendsResponse>({
     providerName: 'steamfriends',
     queryKey: key,
-    fetchUrl: `https://api.steampowered.com/ISteamUser/GetFriendList/v0001/?key=${env.STEAM_API_KEY}&steamid=${key}&format=json`,
+    fetchUrl: `https://api.steampowered.com/ISteamUser/GetFriendList/v0001/?key=${
+      env.STEAM_API_KEY
+    }&steamid=${encodeURIComponent(key)}&format=json`,
     countObjPath: 'friends',
     errorMessageObjPath: 'message',
     isResponseValid: d => d.error === 0 && 'friends' in d,

@@ -23,7 +23,7 @@ async function parseResponse(response: Response): Promise<MastondonResponse> {
     if ('followers_count' in data) {
       return {
         error: 0,
-        followers: data.followers_count ?? 0,
+        followers: data.followers_count,
       }
     }
     return {
